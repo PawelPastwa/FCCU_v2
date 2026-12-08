@@ -1,6 +1,7 @@
 /dts-v1/;
 
-#include <espressif/esp32s3/esp32s3_wroom_n8.dtsi>
+//#include <espressif/esp32s3/esp32s3_wroom_n8.dtsi>
+#include <espressif/esp32s3/esp32s3.dtsi>
 #include "fccu_v2-pinctrl.dtsi"
 #include <espressif/partitions_0x0_amp.dtsi>
 
@@ -121,6 +122,11 @@
 			pwms = <&ledc0 1 40000 0>;
 		};
 	};
+};
+
+&flash0 {
+	reg = <0x0 DT_SIZE_M(8)>;
+	ranges = <0x0 0x0 DT_SIZE_M(8)>;
 };
 
 &usb_serial {

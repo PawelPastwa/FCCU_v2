@@ -477,7 +477,7 @@ class FCCUTesterApp:
             if log_tx:
                 self._log("[BŁĄD] Nieprawidłowe napięcie FC [V]")
             return False
-        raw_v = max(-32768, min(32767, int(round(fc_v * 1000.0))))
+        raw_v = max(-32768, min(32767, int(round(fc_v * 500.0))))
         data = struct.pack("<hhHh", 0, raw_v, 0, 0)
         return self._send_raw(0x104, data, f"MCU FC_V={fc_v:.3f} V ({raw_v} mV)", log_tx=log_tx)
 
@@ -550,14 +550,14 @@ class FCCUTesterApp:
                     self.telemetry["fc_temp_c"] = ft * 0.01
                     self.telemetry["amb_temp_c"] = at * 0.01
                     self.telemetry["amb_hum"] = ah * 0.01
-                    self.telemetry["amb_press"] = ap * 0.01
+                    self.telemetry["amb_press"] = ap * 0.1
                     self.telemetry["count_504"] += 1
                     self.telemetry["last_rx_504"] = now
                     decoded_txt = f" | FC_T={ft*0.01:.2f}C AMB={at*0.01:.2f}C {ah*0.01:.1f}% {ap*0.01:.1f}hPa"
 
                 elif fid == 0x506 and len(data) >= 4:
                     (vol_raw,) = struct.unpack("<I", data[:4])
-                    self.telemetry["h2_total"] = vol_raw * 0.001
+                    self.telemetry["h2_total"] = vol_raw * 0.01
                     self.telemetry["count_506"] += 1
                     self.telemetry["last_rx_506"] = now
                     decoded_txt = f" | H2_TOTAL={vol_raw*0.001:.3f} Ln"

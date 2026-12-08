@@ -231,7 +231,7 @@ void fccu_sensors_read_all(fccu_sensors_data_t *out) {
 
         out->ambient_temp_x100     = (int16_t)(temp.val1 * 100 + temp.val2 / 10000);
         out->ambient_humidity_x100 = (uint16_t)(hum.val1 * 100 + hum.val2 / 10000);
-        out->ambient_pressure_x100 = (uint16_t)(press.val1 * 1000 + press.val2 / 1000);
+        out->ambient_pressure_x100 = (uint16_t)(press.val1 * 100 + press.val2 / 10000);
     }
 #endif /* FCCU_USE_BME280 */
 }

@@ -1,5 +1,5 @@
 #include "comm/fccu_can.h"
-#include "comm/dbc/hydrogreen_can_definitions.h"
+#include "candef.h"
 #include "fccu_config.h"
 #include "fccu_events.h"
 #include "system_status.h"
@@ -36,9 +36,9 @@ static void can_rx_callback(const struct device *dev, struct can_frame *frame, v
     };
 
     switch (frame->id) {
-        case HYDROGREEN_CAN_DEFINITIONS_FCCU_SYSTEM_ENABLE_FRAME_ID: {
-            struct hydrogreen_can_definitions_fccu_system_enable_t msg;
-            if (hydrogreen_can_definitions_fccu_system_enable_unpack(&msg, frame->data, frame->dlc) == 0) {
+        case CANDEF_FCCU_SYSTEM_ENABLE_FRAME_ID: {
+            struct candef_fccu_system_enable_t msg;
+            if (candef_fccu_system_enable_unpack(&msg, frame->data, frame->dlc) == 0) {
                 evt.type = FCCU_EVT_CAN_SYSTEM_ENABLE;
                 evt.data.u8_val = msg.cmd_system_enable;
                 (void)fccu_event_post(&evt);
@@ -46,9 +46,9 @@ static void can_rx_callback(const struct device *dev, struct can_frame *frame, v
             break;
         }
 
-        case HYDROGREEN_CAN_DEFINITIONS_FCCU_MAIN_VALVE_COMMAND_FRAME_ID: {
-            struct hydrogreen_can_definitions_fccu_main_valve_command_t msg;
-            if (hydrogreen_can_definitions_fccu_main_valve_command_unpack(&msg, frame->data, frame->dlc) == 0) {
+        case CANDEF_FCCU_MAIN_VALVE_COMMAND_FRAME_ID: {
+            struct candef_fccu_main_valve_command_t msg;
+            if (candef_fccu_main_valve_command_unpack(&msg, frame->data, frame->dlc) == 0) {
                 evt.type = FCCU_EVT_CAN_MAIN_VALVE;
                 evt.data.u8_val = msg.cmd_main_valve;
                 (void)fccu_event_post(&evt);
@@ -56,19 +56,19 @@ static void can_rx_callback(const struct device *dev, struct can_frame *frame, v
             break;
         }
 
-        case HYDROGREEN_CAN_DEFINITIONS_FCCU_MANUAL_PURGE_FRAME_ID: {
-            struct hydrogreen_can_definitions_fccu_manual_purge_t msg;
-            if (hydrogreen_can_definitions_fccu_manual_purge_unpack(&msg, frame->data, frame->dlc) == 0 &&
-                msg.cmd_manual_purge == HYDROGREEN_CAN_DEFINITIONS_FCCU_MANUAL_PURGE_CMD_MANUAL_PURGE_TRIGGER_PURGE_CHOICE) {
+        case CANDEF_FCCU_MANUAL_PURGE_FRAME_ID: {
+            struct candef_fccu_manual_purge_t msg;
+            if (candef_fccu_manual_purge_unpack(&msg, frame->data, frame->dlc) == 0 &&
+                msg.cmd_manual_purge == CANDEF_FCCU_MANUAL_PURGE_CMD_MANUAL_PURGE_TRIGGER_PURGE_CHOICE) {
                 evt.type = FCCU_EVT_CAN_MANUAL_PURGE;
                 (void)fccu_event_post(&evt);
             }
             break;
         }
 
-        case HYDROGREEN_CAN_DEFINITIONS_FCCU_FAN_FRAME_ID: {
-            struct hydrogreen_can_definitions_fccu_fan_t msg;
-            if (hydrogreen_can_definitions_fccu_fan_unpack(&msg, frame->data, frame->dlc) == 0) {
+        case CANDEF_FCCU_FAN_FRAME_ID: {
+            struct candef_fccu_fan_t msg;
+            if (candef_fccu_fan_unpack(&msg, frame->data, frame->dlc) == 0) {
                 evt.type = FCCU_EVT_CAN_FAN_CMD;
                 evt.data.fan_cmd.on = msg.cmd_fan_on;
                 evt.data.fan_cmd.duty = msg.cmd_fan_duty;
@@ -83,9 +83,9 @@ static void can_rx_callback(const struct device *dev, struct can_frame *frame, v
             break;
         }
 
-        case HYDROGREEN_CAN_DEFINITIONS_FCCU_FAN_SETTINGS_FRAME_ID: {
-            struct hydrogreen_can_definitions_fccu_fan_settings_t msg;
-            if (hydrogreen_can_definitions_fccu_fan_settings_unpack(&msg, frame->data, frame->dlc) == 0) {
+        case CANDEF_FCCU_FAN_SETTINGS_FRAME_ID: {
+            struct candef_fccu_fan_settings_t msg;
+            if (candef_fccu_fan_settings_unpack(&msg, frame->data, frame->dlc) == 0) {
                 evt.type = FCCU_EVT_CAN_FAN_SETTINGS;
                 evt.data.fan_settings.mode   = msg.fan_mode;
                 evt.data.fan_settings.p_gain = msg.p_gain;
@@ -96,9 +96,9 @@ static void can_rx_callback(const struct device *dev, struct can_frame *frame, v
             break;
         }
 
-        case HYDROGREEN_CAN_DEFINITIONS_FCCU_VALVE_SETTINGS_FRAME_ID: {
-            struct hydrogreen_can_definitions_fccu_valve_settings_t msg;
-            if (hydrogreen_can_definitions_fccu_valve_settings_unpack(&msg, frame->data, frame->dlc) == 0) {
+        case CANDEF_FCCU_VALVE_SETTINGS_FRAME_ID: {
+            struct candef_fccu_valve_settings_t msg;
+            if (candef_fccu_valve_settings_unpack(&msg, frame->data, frame->dlc) == 0) {
                 evt.type = FCCU_EVT_CAN_VALVE_SETTINGS;
                 evt.data.valve_settings.interval_s           = (msg.purge_interval_s > 0) ? (uint16_t)msg.purge_interval_s : 0U;
                 evt.data.valve_settings.duration_ms          = msg.purge_duration_ms;
@@ -121,9 +121,9 @@ static void can_rx_callback(const struct device *dev, struct can_frame *frame, v
             break;
         }
 
-        case HYDROGREEN_CAN_DEFINITIONS_MCU_ANALOG_FUEL_CELL_FRAME_ID: {
-            struct hydrogreen_can_definitions_mcu_analog_fuel_cell_t msg;
-            if (hydrogreen_can_definitions_mcu_analog_fuel_cell_unpack(&msg, frame->data, frame->dlc) == 0) {
+        case CANDEF_MCU_ANALOG_FUEL_CELL_FRAME_ID: {
+            struct candef_mcu_analog_fuel_cell_t msg;
+            if (candef_mcu_analog_fuel_cell_unpack(&msg, frame->data, frame->dlc) == 0) {
                 unsigned int key = irq_lock();
                 mcu_fc_voltage_mv    = (int32_t)msg.fuel_cell_output_voltage * 2; //(int32_t)msg.fuel_cell_output_voltage;
                 mcu_fc_voltage_ts_ms = evt.timestamp_ms;
@@ -145,13 +145,13 @@ int fccu_can_init(void) {
     }
 
     static const uint32_t rx_ids[] = {
-            HYDROGREEN_CAN_DEFINITIONS_FCCU_SYSTEM_ENABLE_FRAME_ID,
-            HYDROGREEN_CAN_DEFINITIONS_FCCU_MAIN_VALVE_COMMAND_FRAME_ID,
-            HYDROGREEN_CAN_DEFINITIONS_FCCU_MANUAL_PURGE_FRAME_ID,
-            HYDROGREEN_CAN_DEFINITIONS_FCCU_FAN_FRAME_ID,
-            HYDROGREEN_CAN_DEFINITIONS_FCCU_FAN_SETTINGS_FRAME_ID,
-            HYDROGREEN_CAN_DEFINITIONS_FCCU_VALVE_SETTINGS_FRAME_ID,
-            HYDROGREEN_CAN_DEFINITIONS_MCU_ANALOG_FUEL_CELL_FRAME_ID
+            CANDEF_FCCU_SYSTEM_ENABLE_FRAME_ID,
+            CANDEF_FCCU_MAIN_VALVE_COMMAND_FRAME_ID,
+            CANDEF_FCCU_MANUAL_PURGE_FRAME_ID,
+            CANDEF_FCCU_FAN_FRAME_ID,
+            CANDEF_FCCU_FAN_SETTINGS_FRAME_ID,
+            CANDEF_FCCU_VALVE_SETTINGS_FRAME_ID,
+            CANDEF_MCU_ANALOG_FUEL_CELL_FRAME_ID
     };
 
     for (size_t i = 0; i < ARRAY_SIZE(rx_ids); i++) {
@@ -201,7 +201,7 @@ void fccu_can_send_state(uint8_t state, uint8_t main_valve, uint8_t purge_valve,
         return;
     }
 
-    struct hydrogreen_can_definitions_fccu_state_t state_msg = {
+    struct candef_fccu_state_t state_msg = {
             .state       = state,
             .main_valve  = main_valve,
             .purge_valve = purge_valve,
@@ -210,12 +210,12 @@ void fccu_can_send_state(uint8_t state, uint8_t main_valve, uint8_t purge_valve,
     };
 
     struct can_frame state_frame = {
-            .id    = HYDROGREEN_CAN_DEFINITIONS_FCCU_STATE_FRAME_ID,
-            .dlc   = HYDROGREEN_CAN_DEFINITIONS_FCCU_STATE_LENGTH,
+            .id    = CANDEF_FCCU_STATE_FRAME_ID,
+            .dlc   = CANDEF_FCCU_STATE_LENGTH,
             .flags = CAN_FRAME_IDE
     };
 
-    if (hydrogreen_can_definitions_fccu_state_pack(state_frame.data, &state_msg, sizeof(state_frame.data)) > 0) {
+    if (candef_fccu_state_pack(state_frame.data, &state_msg, sizeof(state_frame.data)) > 0) {
         (void)can_send(can_dev, &state_frame, K_MSEC(10), can_tx_cb, NULL);
     }
 }
@@ -249,7 +249,7 @@ void fccu_can_send_telemetry(const fccu_telemetry_t *tel) {
     int tx_err = -EIO;
 
     /* 1. Ramka FCCU_STATE (0x500, 2 bajty) */
-    struct hydrogreen_can_definitions_fccu_state_t state_msg = {
+    struct candef_fccu_state_t state_msg = {
             .state       = (uint8_t)tel->state,
             .main_valve  = tel->main_valve,
             .purge_valve = tel->purge_valve,
@@ -258,47 +258,47 @@ void fccu_can_send_telemetry(const fccu_telemetry_t *tel) {
     };
 
     struct can_frame state_frame = {
-            .id    = HYDROGREEN_CAN_DEFINITIONS_FCCU_STATE_FRAME_ID,
-            .dlc   = HYDROGREEN_CAN_DEFINITIONS_FCCU_STATE_LENGTH,
+            .id    = CANDEF_FCCU_STATE_FRAME_ID,
+            .dlc   = CANDEF_FCCU_STATE_LENGTH,
             .flags = CAN_FRAME_IDE
     };
 
-    if (hydrogreen_can_definitions_fccu_state_pack(state_frame.data, &state_msg, sizeof(state_frame.data)) > 0) {
+    if (candef_fccu_state_pack(state_frame.data, &state_msg, sizeof(state_frame.data)) > 0) {
         tx_err = can_send(can_dev, &state_frame, K_MSEC(10), can_tx_cb, NULL);
     }
 
     /* 2. Ramka FCCU_HYDROGEN (0x502, 6 bajtów: LP, HP, Leakage) */
-    struct hydrogreen_can_definitions_fccu_hydrogen_t h2_msg = {
+    struct candef_fccu_hydrogen_t h2_msg = {
             .h2_lp_pressure  = tel->lp_pressure_x100,
             .h2_hp_pressure  = tel->hp_pressure_x100,
             .leakage_voltage = 0
     };
 
     struct can_frame h2_frame = {
-            .id    = HYDROGREEN_CAN_DEFINITIONS_FCCU_HYDROGEN_FRAME_ID,
-            .dlc   = HYDROGREEN_CAN_DEFINITIONS_FCCU_HYDROGEN_LENGTH,
+            .id    = CANDEF_FCCU_HYDROGEN_FRAME_ID,
+            .dlc   = CANDEF_FCCU_HYDROGEN_LENGTH,
             .flags = CAN_FRAME_IDE
     };
 
-    if (hydrogreen_can_definitions_fccu_hydrogen_pack(h2_frame.data, &h2_msg, sizeof(h2_frame.data)) > 0) {
+    if (candef_fccu_hydrogen_pack(h2_frame.data, &h2_msg, sizeof(h2_frame.data)) > 0) {
         int ret = can_send(can_dev, &h2_frame, K_MSEC(10), can_tx_cb, NULL);
         if (ret != 0) {
             tx_err = ret;
         }
     }
 
-    /* 3. Ramka FCCU_HYDROGEN_TOTAL (0x506, 4 bajty — skala 0.001 Ln) */
-    struct hydrogreen_can_definitions_fccu_hydrogen_total_t h2_total_msg = {
-            .h2_total_volume = tel->total_volume_x1000
+    /* 3. Ramka FCCU_HYDROGEN_TOTAL (0x506, 4 bajty — skala DBC 0.01 Ln: 100 = 1 Ln) */
+    struct candef_fccu_hydrogen_total_t h2_total_msg = {
+            .h2_total_volume = tel->total_volume_x1000 / 10U
     };
 
     struct can_frame h2_total_frame = {
-            .id    = HYDROGREEN_CAN_DEFINITIONS_FCCU_HYDROGEN_TOTAL_FRAME_ID,
-            .dlc   = HYDROGREEN_CAN_DEFINITIONS_FCCU_HYDROGEN_TOTAL_LENGTH,
+            .id    = CANDEF_FCCU_HYDROGEN_TOTAL_FRAME_ID,
+            .dlc   = CANDEF_FCCU_HYDROGEN_TOTAL_LENGTH,
             .flags = CAN_FRAME_IDE
     };
 
-    if (hydrogreen_can_definitions_fccu_hydrogen_total_pack(h2_total_frame.data, &h2_total_msg, sizeof(h2_total_frame.data)) > 0) {
+    if (candef_fccu_hydrogen_total_pack(h2_total_frame.data, &h2_total_msg, sizeof(h2_total_frame.data)) > 0) {
         int ret = can_send(can_dev, &h2_total_frame, K_MSEC(10), can_tx_cb, NULL);
         if (ret != 0) {
             tx_err = ret;
@@ -307,7 +307,7 @@ void fccu_can_send_telemetry(const fccu_telemetry_t *tel) {
 
 #if FCCU_USE_EXTRA_SENSORS
     /* 4. Ramka FCCU_POWER (0x503, 8 bajtów) */
-    struct hydrogreen_can_definitions_fccu_power_t pwr_msg = {
+    struct candef_fccu_power_t pwr_msg = {
             .fc_voltage   = tel->fc_voltage_x100,
             .fc_current   = tel->fc_current_x100,
             .dcdc_voltage = 0,
@@ -315,12 +315,12 @@ void fccu_can_send_telemetry(const fccu_telemetry_t *tel) {
     };
 
     struct can_frame pwr_frame = {
-            .id    = HYDROGREEN_CAN_DEFINITIONS_FCCU_POWER_FRAME_ID,
-            .dlc   = HYDROGREEN_CAN_DEFINITIONS_FCCU_POWER_LENGTH,
+            .id    = CANDEF_FCCU_POWER_FRAME_ID,
+            .dlc   = CANDEF_FCCU_POWER_LENGTH,
             .flags = CAN_FRAME_IDE
     };
 
-    if (hydrogreen_can_definitions_fccu_power_pack(pwr_frame.data, &pwr_msg, sizeof(pwr_frame.data)) > 0) {
+    if (candef_fccu_power_pack(pwr_frame.data, &pwr_msg, sizeof(pwr_frame.data)) > 0) {
         int ret = can_send(can_dev, &pwr_frame, K_MSEC(10), can_tx_cb, NULL);
         if (ret != 0) {
             tx_err = ret;
@@ -330,7 +330,7 @@ void fccu_can_send_telemetry(const fccu_telemetry_t *tel) {
 
 #if FCCU_USE_BME280 || FCCU_USE_FC_TEMP
     /* 5. Ramka FCCU_ENVIRONMENT (0x504, 8 bajtów) */
-    struct hydrogreen_can_definitions_fccu_environment_t env_msg = {
+    struct candef_fccu_environment_t env_msg = {
             .fc_temp_c        = tel->fc_temp_x100,
             .ambient_temp_c   = tel->ambient_temp_x100,
             .ambient_humidity = tel->ambient_humidity_x100,
@@ -338,12 +338,12 @@ void fccu_can_send_telemetry(const fccu_telemetry_t *tel) {
     };
 
     struct can_frame env_frame = {
-            .id    = HYDROGREEN_CAN_DEFINITIONS_FCCU_ENVIRONMENT_FRAME_ID,
-            .dlc   = HYDROGREEN_CAN_DEFINITIONS_FCCU_ENVIRONMENT_LENGTH,
+            .id    = CANDEF_FCCU_ENVIRONMENT_FRAME_ID,
+            .dlc   = CANDEF_FCCU_ENVIRONMENT_LENGTH,
             .flags = CAN_FRAME_IDE
     };
 
-    if (hydrogreen_can_definitions_fccu_environment_pack(env_frame.data, &env_msg, sizeof(env_frame.data)) > 0) {
+    if (candef_fccu_environment_pack(env_frame.data, &env_msg, sizeof(env_frame.data)) > 0) {
         int ret = can_send(can_dev, &env_frame, K_MSEC(10), can_tx_cb, NULL);
         if (ret != 0) {
             tx_err = ret;
@@ -363,17 +363,17 @@ void fccu_can_send_flow_fast(uint32_t flow_x1000) {
         return;
     }
 
-    struct hydrogreen_can_definitions_fccu_hydrogen_flow_t msg = {
+    struct candef_fccu_hydrogen_flow_t msg = {
             .h2_flow = flow_x1000
     };
 
     struct can_frame frame = {
-            .id    = HYDROGREEN_CAN_DEFINITIONS_FCCU_HYDROGEN_FLOW_FRAME_ID,
-            .dlc   = HYDROGREEN_CAN_DEFINITIONS_FCCU_HYDROGEN_FLOW_LENGTH,
+            .id    = CANDEF_FCCU_HYDROGEN_FLOW_FRAME_ID,
+            .dlc   = CANDEF_FCCU_HYDROGEN_FLOW_LENGTH,
             .flags = CAN_FRAME_IDE
     };
 
-    if (hydrogreen_can_definitions_fccu_hydrogen_flow_pack(frame.data, &msg, sizeof(frame.data)) > 0) {
+    if (candef_fccu_hydrogen_flow_pack(frame.data, &msg, sizeof(frame.data)) > 0) {
         (void)can_send(can_dev, &frame, K_NO_WAIT, NULL, NULL);
     }
 }
