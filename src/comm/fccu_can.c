@@ -125,7 +125,7 @@ static void can_rx_callback(const struct device *dev, struct can_frame *frame, v
             struct candef_mcu_analog_fuel_cell_t msg;
             if (candef_mcu_analog_fuel_cell_unpack(&msg, frame->data, frame->dlc) == 0) {
                 unsigned int key = irq_lock();
-                mcu_fc_voltage_mv    = (int32_t)msg.fuel_cell_output_voltage * 2; //(int32_t)msg.fuel_cell_output_voltage;
+                mcu_fc_voltage_mv    = (int32_t)msg.fuel_cell_output_voltage * 2;
                 mcu_fc_voltage_ts_ms = evt.timestamp_ms;
                 mcu_fc_voltage_seen  = true;
                 irq_unlock(key);
@@ -216,7 +216,7 @@ void fccu_can_send_state(uint8_t state, uint8_t main_valve, uint8_t purge_valve,
     };
 
     if (candef_fccu_state_pack(state_frame.data, &state_msg, sizeof(state_frame.data)) > 0) {
-        (void)can_send(can_dev, &state_frame, K_MSEC(10), can_tx_cb, NULL);
+        (void)can_send(can_dev, &state_frame, K_NO_WAIT, can_tx_cb, NULL);
     }
 }
 
@@ -248,26 +248,7 @@ void fccu_can_send_telemetry(const fccu_telemetry_t *tel) {
     int prev_acked = (int)atomic_set(&can_tx_acked, 0);
     int tx_err = -EIO;
 
-    /* 1. Ramka FCCU_STATE (0x500, 2 bajty) */
-    struct candef_fccu_state_t state_msg = {
-            .state       = (uint8_t)tel->state,
-            .main_valve  = tel->main_valve,
-            .purge_valve = tel->purge_valve,
-            .fan_state   = tel->fan_state,
-            .fan_duty    = tel->fan_duty
-    };
-
-    struct can_frame state_frame = {
-            .id    = CANDEF_FCCU_STATE_FRAME_ID,
-            .dlc   = CANDEF_FCCU_STATE_LENGTH,
-            .flags = CAN_FRAME_IDE
-    };
-
-    if (candef_fccu_state_pack(state_frame.data, &state_msg, sizeof(state_frame.data)) > 0) {
-        tx_err = can_send(can_dev, &state_frame, K_MSEC(10), can_tx_cb, NULL);
-    }
-
-    /* 2. Ramka FCCU_HYDROGEN (0x502, 6 bajtów: LP, HP, Leakage) */
+    /* 1. Ramka FCCU_HYDROGEN (0x502, 6 bajtów: LP, HP, Leakage) */
     struct candef_fccu_hydrogen_t h2_msg = {
             .h2_lp_pressure  = tel->lp_pressure_x100,
             .h2_hp_pressure  = tel->hp_pressure_x100,
@@ -281,15 +262,12 @@ void fccu_can_send_telemetry(const fccu_telemetry_t *tel) {
     };
 
     if (candef_fccu_hydrogen_pack(h2_frame.data, &h2_msg, sizeof(h2_frame.data)) > 0) {
-        int ret = can_send(can_dev, &h2_frame, K_MSEC(10), can_tx_cb, NULL);
-        if (ret != 0) {
-            tx_err = ret;
-        }
+        tx_err = can_send(can_dev, &h2_frame, K_MSEC(10), can_tx_cb, NULL);
     }
 
-    /* 3. Ramka FCCU_HYDROGEN_TOTAL (0x506, 4 bajty — skala DBC 0.01 Ln: 100 = 1 Ln) */
+    /* 2. Ramka FCCU_HYDROGEN_TOTAL (0x506, 4 bajty — skala DBC 0.001 Ln: 1000 = 1.000 Ln) */
     struct candef_fccu_hydrogen_total_t h2_total_msg = {
-            .h2_total_volume = tel->total_volume_x1000 / 10U
+            .h2_total_volume = tel->total_volume_x1000
     };
 
     struct can_frame h2_total_frame = {
@@ -306,7 +284,7 @@ void fccu_can_send_telemetry(const fccu_telemetry_t *tel) {
     }
 
 #if FCCU_USE_EXTRA_SENSORS
-    /* 4. Ramka FCCU_POWER (0x503, 8 bajtów) */
+    /* 3. Ramka FCCU_POWER (0x503, 8 bajtów) */
     struct candef_fccu_power_t pwr_msg = {
             .fc_voltage   = tel->fc_voltage_x100,
             .fc_current   = tel->fc_current_x100,
@@ -329,7 +307,7 @@ void fccu_can_send_telemetry(const fccu_telemetry_t *tel) {
 #endif
 
 #if FCCU_USE_BME280 || FCCU_USE_FC_TEMP
-    /* 5. Ramka FCCU_ENVIRONMENT (0x504, 8 bajtów) */
+    /* 4. Ramka FCCU_ENVIRONMENT (0x504, 8 bajtów) */
     struct candef_fccu_environment_t env_msg = {
             .fc_temp_c        = tel->fc_temp_x100,
             .ambient_temp_c   = tel->ambient_temp_x100,

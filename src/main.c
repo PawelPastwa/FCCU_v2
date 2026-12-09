@@ -1,4 +1,5 @@
 #include <zephyr/kernel.h>
+#include <zephyr/sys/atomic.h>
 #include <zephyr/logging/log.h>
 
 #include "fccu_config.h"
@@ -8,6 +9,7 @@
 #include "core/fccu_valves.h"
 #include "core/fccu_fan.h"
 #include "core/fccu_flow.h"
+#include "core/fccu_scaling.h"
 
 #include "bsp/fccu_actuators.h"
 #include "bsp/fccu_button.h"
@@ -21,6 +23,7 @@
 LOG_MODULE_REGISTER(fccu_main, LOG_LEVEL_INF);
 
 K_MSGQ_DEFINE(fccu_event_q, sizeof(fccu_event_t), 16, 4);
+atomic_t fccu_crit_flags = ATOMIC_INIT(0);
 
 static fccu_state_ctx_t    state_ctx;
 static fccu_valves_ctx_t   valves_ctx;
@@ -28,17 +31,29 @@ static fccu_fan_ctx_t      fan_ctx;
 static fccu_flow_ctx_t     flow_ctx;
 static fccu_sensors_data_t sensors_data;
 
-static uint8_t get_fan_temp_c(void) {
-    int16_t temp_x100 =
+static bool get_fan_temp_c(uint8_t *out_temp_c) {
+    if (out_temp_c == NULL) {
+        return false;
+    }
+
 #if FCCU_USE_FC_TEMP
-            sensors_data.fc_temp_x100;
+    if (!sensors_data.fc_temp_valid) {
+        *out_temp_c = 0U;
+        return false;
+    }
+    int16_t temp_x100 = sensors_data.fc_temp_x100;
 #else
-    sensors_data.ambient_temp_x100;
+    if (!sensors_data.ambient_valid) {
+        *out_temp_c = 0U;
+        return false;
+    }
+    int16_t temp_x100 = sensors_data.ambient_temp_x100;
 #endif
-    return (temp_x100 > 0) ? (uint8_t)(temp_x100 / 100) : 0U;
+    *out_temp_c = (temp_x100 > 0) ? (uint8_t)(temp_x100 / 100) : 0U;
+    return true;
 }
 
-static void save_settings_to_flash(void) {
+static int save_settings_to_flash(void) {
     fccu_persisted_cfg_t cfg = {
             .fan_mode                   = fan_ctx.mode,
             .fan_manual_on              = fan_ctx.manual_state,
@@ -52,7 +67,14 @@ static void save_settings_to_flash(void) {
             .purge_voltage_threshold_mv = valves_ctx.purge_voltage_threshold_mv,
             .purge_voltage_cooldown_s   = valves_ctx.purge_voltage_cooldown_s
     };
-    (void)fccu_storage_save(&cfg);
+
+    int rc = fccu_storage_save(&cfg);
+    if (rc != 0) {
+        LOG_ERR("Failed to save settings to Flash: %d", rc);
+    } else {
+        LOG_INF("Settings confirmed saved to Flash");
+    }
+    return rc;
 }
 
 static void load_settings_from_flash(void) {
@@ -120,7 +142,7 @@ static void handle_event(const fccu_event_t *evt) {
         case FCCU_EVT_CAN_FAN_CMD:
             fccu_state_notify_can_rx(&state_ctx, evt->timestamp_ms);
             fccu_fan_set_manual_duty(&fan_ctx, evt->data.fan_cmd.on, evt->data.fan_cmd.duty);
-            save_settings_to_flash();
+            (void)save_settings_to_flash();
             if (state_ctx.state == STATE_RUNNING) {
                 fccu_actuators_set_fan_duty(fan_ctx.duty);
                 fccu_can_send_state((uint8_t)state_ctx.state, valves_ctx.main_valve,
@@ -135,8 +157,11 @@ static void handle_event(const fccu_event_t *evt) {
                                   evt->data.fan_settings.p_gain,
                                   evt->data.fan_settings.i_gain,
                                   evt->data.fan_settings.d_gain);
-            save_settings_to_flash();
+            (void)save_settings_to_flash();
             if (state_ctx.state == STATE_RUNNING) {
+                uint8_t temp_c = 0U;
+                bool temp_valid = get_fan_temp_c(&temp_c);
+                fccu_fan_step(&fan_ctx, true, temp_valid, temp_c);
                 fccu_actuators_set_fan_duty(fan_ctx.duty);
                 fccu_can_send_state((uint8_t)state_ctx.state, valves_ctx.main_valve,
                                     valves_ctx.purge_valve, fan_ctx.state, fan_ctx.duty);
@@ -152,7 +177,7 @@ static void handle_event(const fccu_event_t *evt) {
                                      evt->data.valve_settings.mode,
                                      evt->data.valve_settings.voltage_threshold_mv,
                                      evt->data.valve_settings.voltage_cooldown_s);
-            save_settings_to_flash();
+            (void)save_settings_to_flash();
             break;
 
         case FCCU_EVT_BTN_SINGLE_CLICK:
@@ -186,12 +211,22 @@ static void flow_fast_thread_fn(void *p1, void *p2, void *p3) {
     ARG_UNUSED(p2);
     ARG_UNUSED(p3);
 
+    int64_t next_tick_ms = k_uptime_get();
+
     while (1) {
         fccu_flow_snapshot_t snap;
         fccu_sensors_get_flow_snapshot(&snap);
         uint32_t flow_x1000 = fccu_flow_calc_x1000_from_period_us(snap.effective_period_us);
         fccu_can_send_flow_fast(flow_x1000);
-        k_sleep(K_MSEC(FCCU_FLOW_FAST_PERIOD_MS));
+
+        next_tick_ms += FCCU_FLOW_FAST_PERIOD_MS;
+        int64_t rem_ms = next_tick_ms - k_uptime_get();
+        if (rem_ms > 0) {
+            k_sleep(K_MSEC((uint32_t)rem_ms));
+        } else {
+            next_tick_ms = k_uptime_get();
+            k_yield();
+        }
     }
 }
 
@@ -223,9 +258,11 @@ int main(void) {
     fccu_state_t boot_state = fccu_state_step(&state_ctx, boot_ms);
 
     if (boot_state == STATE_RUNNING) {
+        uint8_t temp_c = 0U;
+        bool temp_valid = get_fan_temp_c(&temp_c);
         fccu_valves_sync_purge_timer(&valves_ctx, boot_ms);
         fccu_fan_resume(&fan_ctx);
-        fccu_fan_step(&fan_ctx, true, get_fan_temp_c());
+        fccu_fan_step(&fan_ctx, true, temp_valid, temp_c);
         fccu_actuators_set_fan_duty(fan_ctx.duty);
     } else {
         fccu_actuators_emergency_stop();
@@ -236,26 +273,54 @@ int main(void) {
 
     LOG_INF("FCCU started in state=%u (fan duty=%u%%)", (unsigned int)boot_state, fan_ctx.duty);
 
-    uint32_t last_1s_tick_ms = boot_ms;
+    uint32_t last_10ms_tick_ms   = boot_ms;
+    uint32_t last_50ms_tick_ms   = boot_ms;
+    uint32_t last_100ms_tick_ms  = boot_ms;
+    uint32_t last_1000ms_tick_ms = boot_ms;
+
     fccu_state_t prev_state = boot_state;
     fccu_event_t evt;
 
     while (1) {
         fccu_watchdog_feed();
 
-        if (k_msgq_get(&fccu_event_q, &evt, K_MSEC(50)) == 0) {
+        k_timeout_t wait_timeout = (atomic_get(&fccu_crit_flags) != 0) ? K_NO_WAIT : K_MSEC(5);
+        if (k_msgq_get(&fccu_event_q, &evt, wait_timeout) == 0) {
             handle_event(&evt);
+            while (k_msgq_get(&fccu_event_q, &evt, K_NO_WAIT) == 0) {
+                handle_event(&evt);
+            }
+        }
+
+        /* Gwarantowana obsługa STOP i zakończenia purge nawet przy zapełnieniu fccu_event_q */
+        if (atomic_test_and_clear_bit(&fccu_crit_flags, FCCU_CRIT_STOP_BIT)) {
+            fccu_state_set_enable(&state_ctx, 0U, k_uptime_get_32());
+        }
+        if (atomic_test_and_clear_bit(&fccu_crit_flags, FCCU_CRIT_PURGE_DONE_BIT)) {
+            fccu_valves_close_purge(&valves_ctx);
+            fccu_actuators_set_purge_valve(0U);
+            fccu_can_send_state((uint8_t)state_ctx.state, valves_ctx.main_valve,
+                                valves_ctx.purge_valve, fan_ctx.state, fan_ctx.duty);
         }
 
         uint32_t now_ms = k_uptime_get_32();
         fccu_state_t curr_state = fccu_state_step(&state_ctx, now_ms);
 
+#if FCCU_ENABLE_CAN_FAILSAFE
+        if (fccu_state_check_failsafe(&state_ctx, now_ms)) {
+            LOG_WRN("CAN failsafe triggered (%u ms timeout) -> STOPPED", FCCU_CAN_TIMEOUT_MS);
+            curr_state = state_ctx.state;
+        }
+#endif
+
         /* 1. Reakcja na zmianę stanu */
         if (prev_state != curr_state) {
             if (curr_state == STATE_RUNNING) {
+                uint8_t temp_c = 0U;
+                bool temp_valid = get_fan_temp_c(&temp_c);
                 fccu_valves_sync_purge_timer(&valves_ctx, now_ms);
                 fccu_fan_resume(&fan_ctx);
-                fccu_fan_step(&fan_ctx, true, get_fan_temp_c());
+                fccu_fan_step(&fan_ctx, true, temp_valid, temp_c);
                 fccu_actuators_set_fan_duty(fan_ctx.duty);
             } else {
                 fccu_valves_reset_outputs(&valves_ctx);
@@ -264,6 +329,7 @@ int main(void) {
             }
             fccu_can_send_state((uint8_t)curr_state, valves_ctx.main_valve,
                                 valves_ctx.purge_valve, fan_ctx.state, fan_ctx.duty);
+            last_10ms_tick_ms = now_ms;
             prev_state = curr_state;
         }
 
@@ -284,22 +350,59 @@ int main(void) {
                 fccu_can_send_state((uint8_t)curr_state, valves_ctx.main_valve,
                                     valves_ctx.purge_valve, fan_ctx.state, fan_ctx.duty);
             }
-
-            fccu_fan_step(&fan_ctx, true, get_fan_temp_c());
-            fccu_actuators_set_fan_duty(fan_ctx.duty);
         }
 
-        /* 3. Zadania okresowe co 1 s (czujniki + przepływ + telemetria CAN) */
-        if ((now_ms - last_1s_tick_ms) >= 1000U) {
-            last_1s_tick_ms = now_ms;
+        /* 3. Co 10 ms (100 Hz): wysyłka stanu FCCU (0x500) */
+        if ((now_ms - last_10ms_tick_ms) >= FCCU_STATE_TX_PERIOD_MS) {
+            last_10ms_tick_ms += FCCU_STATE_TX_PERIOD_MS;
+            if ((now_ms - last_10ms_tick_ms) >= FCCU_STATE_TX_PERIOD_MS) {
+                last_10ms_tick_ms = now_ms;
+            }
+            fccu_can_send_state((uint8_t)curr_state, valves_ctx.main_valve,
+                                valves_ctx.purge_valve, fan_ctx.state, fan_ctx.duty);
+        }
 
-            fccu_sensors_read_all(&sensors_data);
+        /* 4. Co 50 ms (20 Hz): przeliczenie sterowania wentylatorem */
+        if ((now_ms - last_50ms_tick_ms) >= FCCU_FAN_STEP_PERIOD_MS) {
+            last_50ms_tick_ms += FCCU_FAN_STEP_PERIOD_MS;
+            if ((now_ms - last_50ms_tick_ms) >= FCCU_FAN_STEP_PERIOD_MS) {
+                last_50ms_tick_ms = now_ms;
+            }
+            if (curr_state == STATE_RUNNING) {
+                uint8_t temp_c = 0U;
+                bool temp_valid = get_fan_temp_c(&temp_c);
+                fccu_fan_step(&fan_ctx, true, temp_valid, temp_c);
+                fccu_actuators_set_fan_duty(fan_ctx.duty);
+            }
+        }
+
+        /* 5. Co 100 ms (10 Hz): pomiar temperatury termistora ogniwa */
+        if ((now_ms - last_100ms_tick_ms) >= FCCU_TEMP_READ_PERIOD_MS) {
+            last_100ms_tick_ms += FCCU_TEMP_READ_PERIOD_MS;
+            if ((now_ms - last_100ms_tick_ms) >= FCCU_TEMP_READ_PERIOD_MS) {
+                last_100ms_tick_ms = now_ms;
+            }
+            fccu_sensors_read_temp(&sensors_data);
+        }
+
+        /* 6. Co 1000 ms (1 Hz): BME280, dodatkowe ADC, objętość H2 i pozostała telemetria CAN */
+        if ((now_ms - last_1000ms_tick_ms) >= FCCU_SLOW_TELEMETRY_PERIOD_MS) {
+            last_1000ms_tick_ms += FCCU_SLOW_TELEMETRY_PERIOD_MS;
+            if ((now_ms - last_1000ms_tick_ms) >= FCCU_SLOW_TELEMETRY_PERIOD_MS) {
+                last_1000ms_tick_ms = now_ms;
+            }
+
+            fccu_sensors_read_slow(&sensors_data);
 
 #if FCCU_USE_FC_TEMP
-            LOG_INF("FC temp: %d mV -> %d.%02d C",
-                    sensors_data.fc_temp_mv,
-                    sensors_data.fc_temp_x100 / 100,
-                    (sensors_data.fc_temp_x100 < 0 ? -sensors_data.fc_temp_x100 : sensors_data.fc_temp_x100) % 100);
+            if (sensors_data.fc_temp_valid) {
+                LOG_INF("FC temp: %d mV -> %d.%02d C",
+                        sensors_data.fc_temp_mv,
+                        sensors_data.fc_temp_x100 / 100,
+                        (sensors_data.fc_temp_x100 < 0 ? -sensors_data.fc_temp_x100 : sensors_data.fc_temp_x100) % 100);
+            } else {
+                LOG_WRN("FC temp invalid (adc=%d mV)", sensors_data.fc_temp_mv);
+            }
 #endif
 
             fccu_flow_snapshot_t flow_snap;
@@ -313,10 +416,10 @@ int main(void) {
                     .fan_state             = fan_ctx.state,
                     .fan_duty              = fan_ctx.duty,
                     .total_volume_x1000    = flow_ctx.total_volume_x1000,
-                    .lp_pressure_x100      = (sensors_data.lp_pressure_mv > 0) ? (uint16_t)sensors_data.lp_pressure_mv : 0U,
-                    .hp_pressure_x100      = (sensors_data.hp_pressure_mv > 0) ? (uint16_t)sensors_data.hp_pressure_mv : 0U,
-                    .fc_voltage_x100       = (int16_t)sensors_data.fc_voltage_mv,
-                    .fc_current_x100       = (int16_t)sensors_data.fc_current_mv,
+                    .lp_pressure_x100      = calc_pressure_x100(sensors_data.lp_pressure_mv, FCCU_LP_MV_MIN, FCCU_LP_MV_MAX, FCCU_LP_MAX_BAR_X100),
+                    .hp_pressure_x100      = calc_pressure_x100(sensors_data.hp_pressure_mv, FCCU_HP_MV_MIN, FCCU_HP_MV_MAX, FCCU_HP_MAX_BAR_X100),
+                    .fc_voltage_x100       = calc_fc_voltage_x100(sensors_data.fc_voltage_mv),
+                    .fc_current_x100       = calc_fc_current_x100(sensors_data.fc_current_mv),
                     .fc_temp_x100          = sensors_data.fc_temp_x100,
                     .ambient_temp_x100     = sensors_data.ambient_temp_x100,
                     .ambient_humidity_x100 = sensors_data.ambient_humidity_x100,

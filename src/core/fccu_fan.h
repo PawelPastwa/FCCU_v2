@@ -30,6 +30,6 @@ void    fccu_fan_set_settings(fccu_fan_ctx_t *ctx, uint8_t mode, uint16_t p, uin
 void    fccu_fan_set_manual(fccu_fan_ctx_t *ctx, uint8_t fan_on);
 void    fccu_fan_set_manual_duty(fccu_fan_ctx_t *ctx, uint8_t fan_on, uint8_t duty_percent);
 uint8_t fccu_fan_clamp_duty(uint8_t duty_percent);
-void    fccu_fan_step(fccu_fan_ctx_t *ctx, bool is_running, uint8_t current_temp_c);
+void    fccu_fan_step(fccu_fan_ctx_t *ctx, bool is_running, bool temp_valid, uint8_t current_temp_c);
 
 #endif //INZYNIERKA_FCCU_FAN_H

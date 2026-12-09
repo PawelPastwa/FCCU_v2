@@ -1,8 +1,13 @@
 #ifndef INZYNIERKA_FCCU_EVENTS_H
 #define INZYNIERKA_FCCU_EVENTS_H
 
-#include <zephyr/kernel.h>
+#include <errno.h>
 #include <stdint.h>
+#include <zephyr/kernel.h>
+#include <zephyr/sys/atomic.h>
+
+#define FCCU_CRIT_STOP_BIT       0
+#define FCCU_CRIT_PURGE_DONE_BIT 1
 
 typedef enum {
     FCCU_EVT_CAN_SYSTEM_ENABLE,
@@ -42,12 +47,25 @@ typedef struct {
     } data;
 } fccu_event_t;
 
-/* Globalna kolejka zdarzeń zdefiniowana w main.c */
+/* Globalna kolejka zdarzeń oraz flagi krytyczne zdefiniowane w main.c */
 extern struct k_msgq fccu_event_q;
+extern atomic_t      fccu_crit_flags;
 
 static inline int fccu_event_post(const fccu_event_t *evt) {
+    if (evt == NULL) {
+        return -EINVAL;
+    }
+
     /* K_NO_WAIT pozwala bezpiecznie wołać tę funkcję także z ISR */
-    return k_msgq_put(&fccu_event_q, evt, K_NO_WAIT);
+    int ret = k_msgq_put(&fccu_event_q, evt, K_NO_WAIT);
+    if (ret != 0) {
+        if (evt->type == FCCU_EVT_CAN_SYSTEM_ENABLE && evt->data.u8_val == 0U) {
+            atomic_set_bit(&fccu_crit_flags, FCCU_CRIT_STOP_BIT);
+        } else if (evt->type == FCCU_EVT_PURGE_TIMEOUT) {
+            atomic_set_bit(&fccu_crit_flags, FCCU_CRIT_PURGE_DONE_BIT);
+        }
+    }
+    return ret;
 }
 
 #endif //INZYNIERKA_FCCU_EVENTS_H

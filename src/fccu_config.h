@@ -10,7 +10,7 @@
 #define FCCU_PURGE_VOLTAGE_COOLDOWN_DEFAULT_S   5U     /* Min. odstęp między przedmuchami od napięcia [s] */
 #define FCCU_MCU_VOLTAGE_TIMEOUT_MS             2000U  /* Maks. wiek ramki 0x104 z MCU [ms] */
 
-/* --- CHŁODZENIE (Wentylator: Linear & PID) --- */
+/* --- CHŁODZENIE (Wentylator: Histereza & PID) --- */
 #define FCCU_FAN_DUTY_MIN_PCT           0U
 #define FCCU_FAN_DUTY_MAX_PCT           100U
 #define FCCU_FAN_LINEAR_ON_TEMP_C       35U
@@ -22,10 +22,17 @@
 #define FCCU_FLOW_SCALE_X100            6000U /* (60 s/min * 100 dla skali 0.01) */
 #define FCCU_FLOW_DEBOUNCE_US           1000U /* 1 ms -> maks. 1000 Hz (60 Ln/min) */
 #define FCCU_FLOW_TIMEOUT_MS            1500U /* Po 1.5 s bez impulsu przepływ = 0 */
-#define FCCU_FLOW_FAST_PERIOD_MS        10U   /* 10 ms = 100 Hz (1U = 1000 Hz) */
+#define FCCU_FLOW_FAST_PERIOD_MS        10U   /* 10 ms = 100 Hz (ramka 0x507) */
+
+/* --- OKRESY PĘTLI GŁÓWNEJ --- */
+#define FCCU_STATE_TX_PERIOD_MS         10U   /* 10 ms = 100 Hz (ramka 0x500) */
+#define FCCU_FAN_STEP_PERIOD_MS         50U   /* 50 ms = 20 Hz (regulator wentylatora) */
+#define FCCU_TEMP_READ_PERIOD_MS        100U  /* 100 ms = 10 Hz (pomiar NTC) */
+#define FCCU_SLOW_TELEMETRY_PERIOD_MS   1000U /* 1000 ms = 1 Hz (0x502, 0x503, 0x504, 0x506) */
 
 /* --- BEZPIECZEŃSTWO (Fail-Safe) --- */
-/* Maksymalny czas bez ramki CAN z nadrzędnego sterownika przed awaryjnym STOP */
+/* 1 = zatrzymanie do STATE_STOPPED po 3000 ms bez podtrzymania od mastera */
+#define FCCU_ENABLE_CAN_FAILSAFE        1
 #define FCCU_CAN_TIMEOUT_MS             3000U
 #define FCCU_WDT_TIMEOUT_MS             2000U
 
@@ -56,7 +63,6 @@
 #define FCCU_FC_C_ZERO_MV               2500    /* np. 2.5 V dla 0 A */
 #define FCCU_FC_C_SENS_MV_PER_A         100     /* np. 100 mV / A */
 
-//temperaturaaaa jest pijana no i buja sie po klubach
 #define FCCU_USE_BME280                 1
 
 /* 0 = tylko flow_meter, fan, main_valve, purge_valve | 1 = pełne ADC + BME280 */
@@ -67,8 +73,9 @@
 #define FCCU_FC_TEMP_TYPE_PT1000        0      /* 0 = NTC 1k, 1 = Pt1000 */
 #define FCCU_FC_TEMP_VCC_MV             3300   /* Zasilanie dzielnika R58 (+3.3V) */
 #define FCCU_FC_TEMP_PULLUP_OHM         10000  /* R58 = 10k */
-#define FCCU_FC_TEMP_OPAMP_GAIN_NUM     1      /* 1 = wtórnik; jeśli wzmacniacz 11x -> wpisz 11 */
+#define FCCU_FC_TEMP_OPAMP_GAIN_NUM     11     /* Wzmacniacz IC2 o wzmocnieniu 11x */
 #define FCCU_FC_TEMP_OPAMP_GAIN_DEN     1
+#define FCCU_FC_TEMP_ADC_MAX_MV         3070   /* Górna granica ważnego pomiaru ADC [mV] */
 #define FCCU_FC_TEMP_R25_OHM            1000   /* Rezystancja czujnika w 25 degC (1k) */
 #define FCCU_FC_TEMP_NTC_BETA_K         3950   /* Stała Beta NTC (zmień wg noty termistora) */
 

@@ -557,7 +557,7 @@ class FCCUTesterApp:
 
                 elif fid == 0x506 and len(data) >= 4:
                     (vol_raw,) = struct.unpack("<I", data[:4])
-                    self.telemetry["h2_total"] = vol_raw * 0.01
+                    self.telemetry["h2_total"] = vol_raw * 0.001
                     self.telemetry["count_506"] += 1
                     self.telemetry["last_rx_506"] = now
                     decoded_txt = f" | H2_TOTAL={vol_raw*0.001:.3f} Ln"

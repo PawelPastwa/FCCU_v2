@@ -33,11 +33,11 @@ static const struct device *bme280_dev = NULL;
 #endif
 
 #if FCCU_USE_EXTRA_SENSORS
-static const struct adc_dt_spec adc_lp_pressure = ADC_DT_SPEC_GET_BY_IDX(DT_PATH(zephyr_user), 0);
-static const struct adc_dt_spec adc_fc_voltage  = ADC_DT_SPEC_GET_BY_IDX(DT_PATH(zephyr_user), 1);
-static const struct adc_dt_spec adc_sc_voltage  = ADC_DT_SPEC_GET_BY_IDX(DT_PATH(zephyr_user), 2);
-static const struct adc_dt_spec adc_fc_current  = ADC_DT_SPEC_GET_BY_IDX(DT_PATH(zephyr_user), 4);
-static const struct adc_dt_spec adc_hp_pressure = ADC_DT_SPEC_GET_BY_IDX(DT_PATH(zephyr_user), 7);
+static const struct adc_dt_spec adc_lp_pressure = ADC_DT_SPEC_GET_BY_NAME(DT_PATH(zephyr_user), lp_pressure);
+static const struct adc_dt_spec adc_fc_voltage  = ADC_DT_SPEC_GET_BY_NAME(DT_PATH(zephyr_user), fc_voltage);
+static const struct adc_dt_spec adc_sc_voltage  = ADC_DT_SPEC_GET_BY_NAME(DT_PATH(zephyr_user), sc_voltage);
+static const struct adc_dt_spec adc_fc_current  = ADC_DT_SPEC_GET_BY_NAME(DT_PATH(zephyr_user), fc_current);
+static const struct adc_dt_spec adc_hp_pressure = ADC_DT_SPEC_GET_BY_NAME(DT_PATH(zephyr_user), hp_pressure);
 #endif /* FCCU_USE_EXTRA_SENSORS */
 
 #if FCCU_USE_EXTRA_SENSORS || FCCU_USE_FC_TEMP
@@ -48,30 +48,40 @@ static int setup_adc_channel(const struct adc_dt_spec *spec) {
     return adc_channel_setup_dt(spec);
 }
 
-static int32_t read_adc_mv(const struct adc_dt_spec *spec) {
+static int read_adc_mv(const struct adc_dt_spec *spec, int32_t *out_mv) {
+    if (out_mv == NULL || !adc_is_ready_dt(spec)) {
+        return -ENODEV;
+    }
+
     int16_t raw = 0;
     struct adc_sequence seq = {
             .buffer      = &raw,
             .buffer_size = sizeof(raw)
     };
 
-    if (!adc_is_ready_dt(spec)) {
-        return 0;
+    int ret = adc_sequence_init_dt(spec, &seq);
+    if (ret < 0) {
+        return ret;
     }
 
-    (void)adc_sequence_init_dt(spec, &seq);
-    if (adc_read_dt(spec, &seq) < 0) {
-        return 0;
+    ret = adc_read_dt(spec, &seq);
+    if (ret < 0) {
+        return ret;
     }
 
     int32_t val_mv = (int32_t)raw;
-    (void)adc_raw_to_millivolts_dt(spec, &val_mv);
-    return val_mv;
+    ret = adc_raw_to_millivolts_dt(spec, &val_mv);
+    if (ret < 0) {
+        return ret;
+    }
+
+    *out_mv = val_mv;
+    return 0;
 }
 #endif /* FCCU_USE_EXTRA_SENSORS || FCCU_USE_FC_TEMP */
 
 #if FCCU_USE_FC_TEMP
-static const struct adc_dt_spec adc_fc_temp = ADC_DT_SPEC_GET_BY_IDX(DT_PATH(zephyr_user), 3);
+static const struct adc_dt_spec adc_fc_temp = ADC_DT_SPEC_GET_BY_NAME(DT_PATH(zephyr_user), temp_sensor);
 
 #if !FCCU_FC_TEMP_TYPE_PT1000
 static float approx_ln(float x) {
@@ -91,15 +101,21 @@ static float approx_ln(float x) {
 }
 #endif
 
-static int16_t fc_temp_mv_to_x100(int32_t adc_mv) {
-    if (adc_mv <= 0) {
-        return 0;
+static bool fc_temp_mv_to_x100(int32_t adc_mv, int16_t *out_temp_x100) {
+    if (out_temp_x100 == NULL) {
+        return false;
     }
 
+    /* Pomiar ważny wyłącznie w zakresie 0 < adc_mv < 3070 mV */
+    if (adc_mv <= 0 || adc_mv >= FCCU_FC_TEMP_ADC_MAX_MV) {
+        return false;
+    }
+
+    /* Podzielenie napięcia ADC przez wzmocnienie toru (11) */
     float v_sens = ((float)adc_mv * (float)FCCU_FC_TEMP_OPAMP_GAIN_DEN) /
                    (float)FCCU_FC_TEMP_OPAMP_GAIN_NUM;
     if (v_sens <= 1.0f || v_sens >= (float)(FCCU_FC_TEMP_VCC_MV - 1)) {
-        return 0;
+        return false;
     }
 
     float r_th = (float)FCCU_FC_TEMP_PULLUP_OHM * v_sens /
@@ -119,7 +135,9 @@ static int16_t fc_temp_mv_to_x100(int32_t adc_mv) {
     } else if (temp_c > 200.0f) {
         temp_c = 200.0f;
     }
-    return (int16_t)(temp_c * 100.0f);
+
+    *out_temp_x100 = (int16_t)(temp_c * 100.0f);
+    return true;
 }
 #endif /* FCCU_USE_FC_TEMP */
 
@@ -195,35 +213,59 @@ int fccu_sensors_init(void) {
 
 #if FCCU_USE_FC_TEMP
     if (setup_adc_channel(&adc_fc_temp) != 0) {
-        LOG_WRN("ADC fc_temp (GPIO10) init failed");
+        LOG_WRN("ADC fc_temp (temp_sensor) init failed");
     }
 #endif
 
     return 0;
 }
 
-void fccu_sensors_read_all(fccu_sensors_data_t *out) {
+void fccu_sensors_read_temp(fccu_sensors_data_t *out) {
     if (out == NULL) {
         return;
     }
 
-    memset(out, 0, sizeof(*out));
-
 #if FCCU_USE_FC_TEMP
-    out->fc_temp_mv   = read_adc_mv(&adc_fc_temp);
-    out->fc_temp_x100 = fc_temp_mv_to_x100(out->fc_temp_mv);
+    int32_t mv = 0;
+    int16_t temp_x100 = 0;
+    if (read_adc_mv(&adc_fc_temp, &mv) == 0 && fc_temp_mv_to_x100(mv, &temp_x100)) {
+        out->fc_temp_mv    = mv;
+        out->fc_temp_x100  = temp_x100;
+        out->fc_temp_valid = true;
+    } else {
+        out->fc_temp_mv    = mv;
+        out->fc_temp_x100  = 0;
+        out->fc_temp_valid = false;
+    }
+#else
+    out->fc_temp_mv    = 0;
+    out->fc_temp_x100  = 0;
+    out->fc_temp_valid = false;
 #endif
+}
+
+void fccu_sensors_read_slow(fccu_sensors_data_t *out) {
+    if (out == NULL) {
+        return;
+    }
 
 #if FCCU_USE_EXTRA_SENSORS
-    out->lp_pressure_mv = read_adc_mv(&adc_lp_pressure);
-    out->fc_voltage_mv  = read_adc_mv(&adc_fc_voltage);
-    out->sc_voltage_mv  = read_adc_mv(&adc_sc_voltage);
-    out->fc_current_mv  = read_adc_mv(&adc_fc_current);
-    out->hp_pressure_mv = read_adc_mv(&adc_hp_pressure);
+    int32_t mv = 0;
+    out->lp_pressure_mv = (read_adc_mv(&adc_lp_pressure, &mv) == 0) ? mv : 0;
+    out->fc_voltage_mv  = (read_adc_mv(&adc_fc_voltage, &mv) == 0)  ? mv : 0;
+    out->sc_voltage_mv  = (read_adc_mv(&adc_sc_voltage, &mv) == 0)  ? mv : 0;
+    out->fc_current_mv  = (read_adc_mv(&adc_fc_current, &mv) == 0)  ? mv : 0;
+    out->hp_pressure_mv = (read_adc_mv(&adc_hp_pressure, &mv) == 0) ? mv : 0;
+#else
+    out->lp_pressure_mv = 0;
+    out->fc_voltage_mv  = 0;
+    out->sc_voltage_mv  = 0;
+    out->fc_current_mv  = 0;
+    out->hp_pressure_mv = 0;
 #endif /* FCCU_USE_EXTRA_SENSORS */
 
 #if FCCU_USE_BME280
-    if (device_is_ready(bme280_dev) && sensor_sample_fetch(bme280_dev) == 0) {
+    if (bme280_dev != NULL && device_is_ready(bme280_dev) && sensor_sample_fetch(bme280_dev) == 0) {
         struct sensor_value temp, press, hum;
         (void)sensor_channel_get(bme280_dev, SENSOR_CHAN_AMBIENT_TEMP, &temp);
         (void)sensor_channel_get(bme280_dev, SENSOR_CHAN_PRESS, &press);
@@ -232,8 +274,29 @@ void fccu_sensors_read_all(fccu_sensors_data_t *out) {
         out->ambient_temp_x100     = (int16_t)(temp.val1 * 100 + temp.val2 / 10000);
         out->ambient_humidity_x100 = (uint16_t)(hum.val1 * 100 + hum.val2 / 10000);
         out->ambient_pressure_x100 = (uint16_t)(press.val1 * 100 + press.val2 / 10000);
+        out->ambient_valid         = true;
+    } else {
+        out->ambient_temp_x100     = 0;
+        out->ambient_humidity_x100 = 0;
+        out->ambient_pressure_x100 = 0;
+        out->ambient_valid         = false;
     }
+#else
+    out->ambient_temp_x100     = 0;
+    out->ambient_humidity_x100 = 0;
+    out->ambient_pressure_x100 = 0;
+    out->ambient_valid         = false;
 #endif /* FCCU_USE_BME280 */
+}
+
+void fccu_sensors_read_all(fccu_sensors_data_t *out) {
+    if (out == NULL) {
+        return;
+    }
+
+    memset(out, 0, sizeof(*out));
+    fccu_sensors_read_temp(out);
+    fccu_sensors_read_slow(out);
 }
 
 uint32_t fccu_sensors_consume_flow_pulses(void) {

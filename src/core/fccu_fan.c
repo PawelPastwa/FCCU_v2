@@ -75,15 +75,25 @@ uint8_t fccu_fan_clamp_duty(uint8_t duty_percent) {
     return (duty_percent > FCCU_FAN_DUTY_MAX_PCT) ? FCCU_FAN_DUTY_MAX_PCT : duty_percent;
 }
 
-void fccu_fan_step(fccu_fan_ctx_t *ctx, bool is_running, uint8_t current_temp_c) {
+void fccu_fan_step(fccu_fan_ctx_t *ctx, bool is_running, bool temp_valid, uint8_t current_temp_c) {
     if (ctx == NULL || !is_running) {
         return;
     }
 
-    switch (ctx->mode) {
-        case FAN_MODE_MANUAL:
-            break;
+    if (ctx->mode == FAN_MODE_MANUAL) {
+        return;
+    }
 
+    /* Błąd czujnika NTC -> wymuś bezpieczne chłodzenie 100% zamiast traktować jako 0 C */
+    if (!temp_valid) {
+        ctx->state = 1U;
+        ctx->duty = FCCU_FAN_DUTY_MAX_PCT;
+        ctx->pid_integral = 0;
+        ctx->pid_prev_error = 0;
+        return;
+    }
+
+    switch (ctx->mode) {
         case FAN_MODE_LINEAR:
             if (current_temp_c >= FCCU_FAN_LINEAR_ON_TEMP_C) {
                 ctx->state = 1U;
