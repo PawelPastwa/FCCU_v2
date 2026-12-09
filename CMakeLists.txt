@@ -17,6 +17,7 @@ target_include_directories(app PRIVATE
 
 target_sources(app PRIVATE
         src/main.c
+        src/core/fccu_controller.c
         src/core/fccu_state.c
         src/core/fccu_valves.c
         src/core/fccu_fan.c

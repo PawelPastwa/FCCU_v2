@@ -1,4 +1,5 @@
 #include "bsp/fccu_sensors.h"
+#include "core/fccu_scaling.h"
 #include "fccu_config.h"
 
 #include <stdbool.h>
@@ -82,63 +83,6 @@ static int read_adc_mv(const struct adc_dt_spec *spec, int32_t *out_mv) {
 
 #if FCCU_USE_FC_TEMP
 static const struct adc_dt_spec adc_fc_temp = ADC_DT_SPEC_GET_BY_NAME(DT_PATH(zephyr_user), temp_sensor);
-
-#if !FCCU_FC_TEMP_TYPE_PT1000
-static float approx_ln(float x) {
-    int k = 0;
-    while (x > 1.5f) {
-        x *= 0.5f;
-        k++;
-    }
-    while (x < 0.75f) {
-        x *= 2.0f;
-        k--;
-    }
-    float y  = (x - 1.0f) / (x + 1.0f);
-    float y2 = y * y;
-    float s  = y * (1.0f + y2 * ((1.0f / 3.0f) + y2 * ((1.0f / 5.0f) + y2 * (1.0f / 7.0f))));
-    return 2.0f * s + (float)k * 0.69314718f;
-}
-#endif
-
-static bool fc_temp_mv_to_x100(int32_t adc_mv, int16_t *out_temp_x100) {
-    if (out_temp_x100 == NULL) {
-        return false;
-    }
-
-    /* Pomiar ważny wyłącznie w zakresie 0 < adc_mv < 3070 mV */
-    if (adc_mv <= 0 || adc_mv >= FCCU_FC_TEMP_ADC_MAX_MV) {
-        return false;
-    }
-
-    /* Podzielenie napięcia ADC przez wzmocnienie toru (11) */
-    float v_sens = ((float)adc_mv * (float)FCCU_FC_TEMP_OPAMP_GAIN_DEN) /
-                   (float)FCCU_FC_TEMP_OPAMP_GAIN_NUM;
-    if (v_sens <= 1.0f || v_sens >= (float)(FCCU_FC_TEMP_VCC_MV - 1)) {
-        return false;
-    }
-
-    float r_th = (float)FCCU_FC_TEMP_PULLUP_OHM * v_sens /
-                 ((float)FCCU_FC_TEMP_VCC_MV - v_sens);
-    float temp_c;
-
-#if FCCU_FC_TEMP_TYPE_PT1000
-    temp_c = (r_th - (float)FCCU_FC_TEMP_R25_OHM) / 3.851f;
-#else
-    float inv_t = (1.0f / 298.15f) +
-                  (approx_ln(r_th / (float)FCCU_FC_TEMP_R25_OHM) / (float)FCCU_FC_TEMP_NTC_BETA_K);
-    temp_c = (1.0f / inv_t) - 273.15f;
-#endif
-
-    if (temp_c < -50.0f) {
-        temp_c = -50.0f;
-    } else if (temp_c > 200.0f) {
-        temp_c = 200.0f;
-    }
-
-    *out_temp_x100 = (int16_t)(temp_c * 100.0f);
-    return true;
-}
 #endif /* FCCU_USE_FC_TEMP */
 
 static void flow_sensor_isr(const struct device *dev, struct gpio_callback *cb, uint32_t pins) {
@@ -228,7 +172,7 @@ void fccu_sensors_read_temp(fccu_sensors_data_t *out) {
 #if FCCU_USE_FC_TEMP
     int32_t mv = 0;
     int16_t temp_x100 = 0;
-    if (read_adc_mv(&adc_fc_temp, &mv) == 0 && fc_temp_mv_to_x100(mv, &temp_x100)) {
+    if (read_adc_mv(&adc_fc_temp, &mv) == 0 && calc_fc_temp_x100(mv, &temp_x100)) {
         out->fc_temp_mv    = mv;
         out->fc_temp_x100  = temp_x100;
         out->fc_temp_valid = true;

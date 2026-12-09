@@ -2,8 +2,9 @@
 #include "candef.h"
 #include "fccu_config.h"
 #include "fccu_events.h"
-#include "system_status.h"
+#include "bsp/system_status.h"
 
+#include <errno.h>
 #include <zephyr/kernel.h>
 #include <zephyr/sys/atomic.h>
 #include <zephyr/drivers/can.h>
@@ -12,11 +13,39 @@
 
 LOG_MODULE_REGISTER(fccu_can, LOG_LEVEL_INF);
 
+#ifdef CONFIG_ZTEST
+static const struct device *can_dev = NULL;
+#else
 static const struct device *const can_dev = DEVICE_DT_GET(DT_CHOSEN(zephyr_canbus));
-static atomic_t can_tx_acked = ATOMIC_INIT(0);
+#endif
+
+static atomic_t can_tx_acked         = ATOMIC_INIT(0);
 static int32_t  mcu_fc_voltage_mv    = 0;
 static uint32_t mcu_fc_voltage_ts_ms = 0U;
 static bool     mcu_fc_voltage_seen  = false;
+
+static bool fccu_can_is_ready(void) {
+#ifdef CONFIG_ZTEST
+    return (can_dev != NULL) && device_is_ready(can_dev);
+#else
+    return device_is_ready(can_dev);
+#endif
+}
+
+#ifdef CONFIG_ZTEST
+void fccu_can_set_device_for_test(const struct device *dev) {
+    can_dev = dev;
+}
+
+void fccu_can_reset_for_test(void) {
+    unsigned int key = irq_lock();
+    (void)atomic_set(&can_tx_acked, 0);
+    mcu_fc_voltage_mv    = 0;
+    mcu_fc_voltage_ts_ms = 0U;
+    mcu_fc_voltage_seen  = false;
+    irq_unlock(key);
+}
+#endif
 
 static void can_tx_cb(const struct device *dev, int error, void *user_data) {
     ARG_UNUSED(dev);
@@ -139,7 +168,7 @@ static void can_rx_callback(const struct device *dev, struct can_frame *frame, v
 }
 
 int fccu_can_init(void) {
-    if (!device_is_ready(can_dev)) {
+    if (!fccu_can_is_ready()) {
         LOG_ERR("CAN device not ready");
         return -ENODEV;
     }
@@ -197,7 +226,7 @@ bool fccu_can_get_mcu_fc_voltage_mv(int32_t *out_mv, uint32_t now_ms) {
 }
 
 void fccu_can_send_state(uint8_t state, uint8_t main_valve, uint8_t purge_valve, uint8_t fan_state, uint8_t fan_duty) {
-    if (!device_is_ready(can_dev)) {
+    if (!fccu_can_is_ready()) {
         return;
     }
 
@@ -225,7 +254,7 @@ void fccu_can_send_telemetry(const fccu_telemetry_t *tel) {
         return;
     }
 
-    if (!device_is_ready(can_dev)) {
+    if (!fccu_can_is_ready()) {
         set_system_status(STATUS_CAN_ERROR);
         return;
     }
@@ -236,7 +265,9 @@ void fccu_can_send_telemetry(const fccu_telemetry_t *tel) {
         if (state == CAN_STATE_BUS_OFF) {
             LOG_WRN("CAN BUS_OFF detected, attempting recovery...");
             set_system_status(STATUS_CAN_ERROR);
+#ifdef CONFIG_CAN_MANUAL_RECOVERY_MODE
             (void)can_recover(can_dev, K_MSEC(100));
+#endif
             return;
         }
         if (state == CAN_STATE_STOPPED) {
@@ -337,7 +368,7 @@ void fccu_can_send_telemetry(const fccu_telemetry_t *tel) {
 }
 
 void fccu_can_send_flow_fast(uint32_t flow_x1000) {
-    if (!device_is_ready(can_dev)) {
+    if (!fccu_can_is_ready()) {
         return;
     }
 
